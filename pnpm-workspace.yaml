@@ -7,3 +7,14 @@ minimumReleaseAge: 10080
 minimumReleaseAgeExclude:
     - posthog-node
     - '@posthog/*'
+
+# Dev-only security fixes. These packages come in through @opencode-ai/plugin,
+# @opencode-ai/sdk and vitest, which pin vulnerable versions. Overrides are not
+# published, so they don't change what users install.
+overrides:
+    cross-spawn: ^7.1.1
+    effect: 4.0.0-beta.103
+    esbuild: ^0.28.1
+    toml: ^5.0.1
+    vite: ^7.3.7
+    zod: ^4.6.6

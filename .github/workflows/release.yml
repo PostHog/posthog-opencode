@@ -97,14 +97,6 @@ jobs:
                   message: '✅ Release approved! Version bump in progress...'
                   emoji_reaction: 'white_check_mark'
 
-            - name: Get GitHub App token
-              id: releaser
-              uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-              with:
-                  app-id: ${{ secrets.GH_APP_POSTHOG_OPENCODE_RELEASER_APP_ID }}
-                  private-key: ${{ secrets.GH_APP_POSTHOG_OPENCODE_RELEASER_PRIVATE_KEY }}
-                  permission-contents: write
-
             - name: Checkout repository
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
@@ -133,8 +125,10 @@ jobs:
               run: |
                   sed -i "s/export const VERSION = '.*'/export const VERSION = '${NEW_VERSION}'/" src/version.ts
 
-            - name: Update lockfile
-              run: pnpm install --no-frozen-lockfile
+            # A single-package version bump must not change the lockfile, so fail
+            # instead of re-resolving dependencies in this privileged job.
+            - name: Check lockfile is up to date
+              run: pnpm install --frozen-lockfile --ignore-scripts
 
             - name: Check for a version bump to commit
               id: check-changes
@@ -145,6 +139,14 @@ jobs:
                   else
                     echo "committed=true" >> "$GITHUB_OUTPUT"
                   fi
+
+            - name: Get GitHub App token
+              id: releaser
+              uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+              with:
+                  app-id: ${{ secrets.GH_APP_POSTHOG_OPENCODE_RELEASER_APP_ID }}
+                  private-key: ${{ secrets.GH_APP_POSTHOG_OPENCODE_RELEASER_PRIVATE_KEY }}
+                  permission-contents: write
 
             # Commits through the GitHub API so it carries GitHub's signature, which
             # the org-wide signed-commits ruleset requires. A plain `git push` is

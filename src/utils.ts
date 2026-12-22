@@ -172,7 +172,7 @@ export function summarizeErrorForPrivacy(error: unknown): string {
             summary += `: ${status}`
         }
 
-        const sources = [data, parseResponseBody(readField(data, 'responseBody'))]
+        const sources = [data, readField(data, 'metadata'), parseResponseBody(readField(data, 'responseBody'))]
         const codes = new Set<string>()
         for (const source of sources) {
             for (const key of ERROR_CODE_FIELDS) {

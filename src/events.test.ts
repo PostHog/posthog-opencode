@@ -389,6 +389,23 @@ describe('$ai_error in privacy mode', () => {
         expect(result.properties.$ai_error).toBe('APIError: 429 rate_limit_exceeded')
     })
 
+    it('keeps the code of a connection failure', () => {
+        const assistant = makeAssistantInfo({
+            error: {
+                name: 'APIError',
+                data: {
+                    message: secret,
+                    isRetryable: true,
+                    metadata: { code: 'ECONNRESET', syscall: 'read', message: secret },
+                },
+            },
+        })
+        const result = buildAiGeneration(makeStepFinish(), assistant, makeTrace(), privacyConfig)
+
+        expect(result.properties.$ai_error).toBe('APIError ECONNRESET')
+        expect(JSON.stringify(result.properties)).not.toContain('hunter2')
+    })
+
     it('keeps the parameter name from the provider response', () => {
         const assistant = makeAssistantInfo({
             error: {

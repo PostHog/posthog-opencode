@@ -2,4 +2,4 @@
 '@posthog/opencode': patch
 ---
 
-Privacy mode now covers `$ai_error`. With `POSTHOG_PRIVACY_MODE=true`, a failed generation sends only the error's name, a failed tool sends `ToolError` and a failed trace sends `Error`, instead of the error text, which could hold the tool's full output.
+Privacy mode now covers `$ai_error`. With `POSTHOG_PRIVACY_MODE=true`, `$ai_error` no longer holds the error text, which could repeat prompts and tool output. A failed generation or session sends the error's name with its HTTP status and provider code when present, and a failed tool sends `ToolError`.

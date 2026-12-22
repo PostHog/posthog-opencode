@@ -81,7 +81,7 @@ Emitted on `session.idle` (agent finished responding). Properties include:
 
 ## Privacy
 
-When `POSTHOG_PRIVACY_MODE=true`, all content fields (`$ai_input`, `$ai_output_choices`, `$ai_input_state`, `$ai_output_state`) are set to `null`. `$ai_error` is sent without the error text, because the text can repeat prompts and tool output: a failed generation sends the error's name, a failed tool sends `ToolError`, and a failed trace sends `Error`. Token counts, costs, latency, and model metadata still flow.
+When `POSTHOG_PRIVACY_MODE=true`, all content fields (`$ai_input`, `$ai_output_choices`, `$ai_input_state`, `$ai_output_state`) are set to `null`. `$ai_error` is sent without the error text, because the text can repeat prompts and tool output: a failed generation or session sends the error's name with its HTTP status and provider code when present (for example `APIError: 429 rate_limit_exceeded`), and a failed tool sends `ToolError`. Token counts, costs, latency, and model metadata still flow.
 
 Sensitive keys (matching `api_key`, `token`, `secret`, `password`, `authorization`, `credential`, `private_key`) are always redacted in tool inputs/outputs regardless of privacy mode.
 

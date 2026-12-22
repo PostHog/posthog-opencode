@@ -207,3 +207,34 @@ describe('trace state machine (real OpenCode event ordering)', () => {
         }
     })
 })
+
+describe('privacy mode', () => {
+    it('sends $ai_error on the trace without the error text', async () => {
+        const secret = 'cat .env: API_KEY=hunter2'
+        process.env.POSTHOG_PRIVACY_MODE = 'true'
+        try {
+            await run([
+                {
+                    type: 'message.updated',
+                    properties: { info: { role: 'user', id: U, sessionID: S, time: { created: 1 }, agent: 'build' } },
+                },
+                {
+                    type: 'session.error',
+                    properties: {
+                        sessionID: S,
+                        error: { name: 'APIError', data: { message: secret, statusCode: 401, isRetryable: false } },
+                    },
+                },
+                { type: 'session.idle', properties: { sessionID: S } },
+            ])
+        } finally {
+            delete process.env.POSTHOG_PRIVACY_MODE
+        }
+
+        const trace = captured.find((e) => e.event === '$ai_trace')
+        expect(trace).toBeDefined()
+        expect(trace!.properties.$ai_is_error).toBe(true)
+        expect(trace!.properties.$ai_error).toBe('APIError: 401')
+        expect(JSON.stringify(captured)).not.toContain('hunter2')
+    })
+})

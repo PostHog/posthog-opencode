@@ -369,11 +369,31 @@ describe('$ai_error in privacy mode', () => {
         time: { start: 1000, end: 1050 },
     }
 
-    it('sends only the error name for a failed generation', () => {
-        const assistant = makeAssistantInfo({ error: { name: 'APIError', data: { message: secret } } })
+    it('sends a summary without the message for a failed generation', () => {
+        const assistant = makeAssistantInfo({
+            error: {
+                name: 'APIError',
+                data: {
+                    message: secret,
+                    statusCode: 429,
+                    isRetryable: true,
+                    responseHeaders: { 'set-cookie': secret },
+                    responseBody: JSON.stringify({ error: { code: 'rate_limit_exceeded', message: secret } }),
+                },
+            },
+        })
         const result = buildAiGeneration(makeStepFinish(), assistant, makeTrace(), privacyConfig)
 
         expect(result.properties.$ai_is_error).toBe(true)
+        expect(result.properties.$ai_error).toBe('APIError: 429 rate_limit_exceeded')
+    })
+
+    it('leaves out a code that is not a plain token', () => {
+        const assistant = makeAssistantInfo({
+            error: { name: 'APIError', data: { responseBody: JSON.stringify({ error: { code: secret } }) } },
+        })
+        const result = buildAiGeneration(makeStepFinish(), assistant, makeTrace(), privacyConfig)
+
         expect(result.properties.$ai_error).toBe('APIError')
     })
 
@@ -392,10 +412,17 @@ describe('$ai_error in privacy mode', () => {
         expect(JSON.stringify(result.properties)).not.toContain('hunter2')
     })
 
-    it('sends a fixed label for a failed trace', () => {
-        const result = buildAiTrace(makeTrace({ hadError: true, lastError: secret }), privacyConfig)
+    it('sends the stored summary for a failed trace', () => {
+        const trace = makeTrace({ hadError: true, lastError: secret, lastErrorSummary: 'APIError: 429' })
+        const result = buildAiTrace(trace, privacyConfig)
 
         expect(result.properties.$ai_is_error).toBe(true)
+        expect(result.properties.$ai_error).toBe('APIError: 429')
+    })
+
+    it('sends a fixed label for a failed trace that has no summary', () => {
+        const result = buildAiTrace(makeTrace({ hadError: true, lastError: secret }), privacyConfig)
+
         expect(result.properties.$ai_error).toBe('Error')
     })
 

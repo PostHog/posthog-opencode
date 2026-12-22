@@ -164,10 +164,9 @@ export function buildAiTrace(trace: TraceState, config: PluginConfig): CaptureEv
 
             $ai_is_error: trace.hadError,
             $ai_error: trace.lastError
-                ? redactErrorForPrivacy(
-                      serializeAttribute(trace.lastError, config.maxAttributeLength),
-                      config.privacyMode
-                  )
+                ? config.privacyMode
+                    ? (trace.lastErrorSummary ?? 'Error')
+                    : serializeAttribute(trace.lastError, config.maxAttributeLength)
                 : null,
 
             $ai_lib: 'posthog-opencode',

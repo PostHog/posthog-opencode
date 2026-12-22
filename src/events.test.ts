@@ -361,7 +361,8 @@ describe('buildAiTrace', () => {
 })
 
 describe('$ai_error in privacy mode', () => {
-    const secret = 'cat .env: API_KEY=hunter2'
+    // Not a name the tool redaction patterns match, so only privacy mode can remove it.
+    const secret = 'cat .env: DB_PASS=hunter2'
     const errorState: ToolStateError = {
         status: 'error',
         input: { command: 'cat .env' },
@@ -386,6 +387,33 @@ describe('$ai_error in privacy mode', () => {
 
         expect(result.properties.$ai_is_error).toBe(true)
         expect(result.properties.$ai_error).toBe('APIError: 429 rate_limit_exceeded')
+    })
+
+    it('keeps the parameter name from the provider response', () => {
+        const assistant = makeAssistantInfo({
+            error: {
+                name: 'APIError',
+                data: {
+                    message: secret,
+                    statusCode: 400,
+                    responseBody: JSON.stringify({
+                        error: { type: 'invalid_request_error', param: 'messages[0].content', message: secret },
+                    }),
+                },
+            },
+        })
+        const result = buildAiGeneration(makeStepFinish(), assistant, makeTrace(), privacyConfig)
+
+        expect(result.properties.$ai_error).toBe('APIError: 400 invalid_request_error param=messages[0].content')
+    })
+
+    it('leaves out a parameter that is not a plain token', () => {
+        const assistant = makeAssistantInfo({
+            error: { name: 'APIError', data: { responseBody: JSON.stringify({ error: { param: secret } }) } },
+        })
+        const result = buildAiGeneration(makeStepFinish(), assistant, makeTrace(), privacyConfig)
+
+        expect(result.properties.$ai_error).toBe('APIError')
     })
 
     it('leaves out a code that is not a plain token', () => {

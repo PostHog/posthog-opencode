@@ -133,6 +133,7 @@ export function redactErrorForPrivacy(
 
 const ERROR_NAME_PATTERN = /^[A-Za-z_$][A-Za-z0-9_$.]{0,127}$/
 const ERROR_CODE_PATTERN = /^[A-Za-z0-9_.:-]{1,64}$/
+const ERROR_PARAM_PATTERN = /^[A-Za-z0-9_.[\]-]{1,128}$/
 const ERROR_CODE_FIELDS = ['code', 'type', 'status']
 
 function readField(value: unknown, key: string): unknown {
@@ -171,14 +172,20 @@ export function summarizeErrorForPrivacy(error: unknown): string {
             summary += `: ${status}`
         }
 
+        const sources = [data, parseResponseBody(readField(data, 'responseBody'))]
         const codes = new Set<string>()
-        for (const source of [data, parseResponseBody(readField(data, 'responseBody'))]) {
+        for (const source of sources) {
             for (const key of ERROR_CODE_FIELDS) {
                 const code = readField(source, key)
                 if (typeof code === 'string' && ERROR_CODE_PATTERN.test(code)) codes.add(code)
             }
         }
         for (const code of codes) summary += ` ${code}`
+
+        const param = sources
+            .map((source) => readField(source, 'param'))
+            .find((value): value is string => typeof value === 'string' && ERROR_PARAM_PATTERN.test(value))
+        if (param !== undefined) summary += ` param=${param}`
         return summary
     } catch {
         return 'Error'

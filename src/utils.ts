@@ -118,10 +118,28 @@ export function redactForPrivacy<T>(value: T, privacyMode: boolean): T | null {
     return privacyMode ? null : value
 }
 
+/**
+ * `$ai_error` in privacy mode: a fixed label, because the error text can repeat
+ * prompts and tool output.
+ */
+export function redactErrorForPrivacy(
+    error: string | null | undefined,
+    privacyMode: boolean,
+    label: 'Error' | 'ToolError' = 'Error'
+): string | null {
+    if (error === null || error === undefined) return null
+    return privacyMode ? label : error
+}
+
+// In privacy mode only an error's name is sent, and only when it looks like a class name.
+const ERROR_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
+
 export function serializeError(
     error: { name: string; data?: Record<string, unknown> } | undefined,
-    maxLength: number = 12000
+    maxLength: number = 12000,
+    privacyMode: boolean = false
 ): string | null {
     if (!error) return null
+    if (privacyMode) return ERROR_NAME_PATTERN.test(error.name) ? error.name : 'Error'
     return serializeAttribute(error, maxLength)
 }

@@ -359,3 +359,51 @@ describe('buildAiTrace', () => {
         expect(result.properties.env).toBe('staging')
     })
 })
+
+describe('$ai_error in privacy mode', () => {
+    const secret = 'cat .env: API_KEY=hunter2'
+    const errorState: ToolStateError = {
+        status: 'error',
+        input: { command: 'cat .env' },
+        error: secret,
+        time: { start: 1000, end: 1050 },
+    }
+
+    it('sends only the error name for a failed generation', () => {
+        const assistant = makeAssistantInfo({ error: { name: 'APIError', data: { message: secret } } })
+        const result = buildAiGeneration(makeStepFinish(), assistant, makeTrace(), privacyConfig)
+
+        expect(result.properties.$ai_is_error).toBe(true)
+        expect(result.properties.$ai_error).toBe('APIError')
+    })
+
+    it('sends a fixed label when the error name is not a plain name', () => {
+        const assistant = makeAssistantInfo({ error: { name: secret } })
+        const result = buildAiGeneration(makeStepFinish(), assistant, makeTrace(), privacyConfig)
+
+        expect(result.properties.$ai_error).toBe('Error')
+    })
+
+    it('sends a fixed label for a failed tool', () => {
+        const result = buildAiSpan('bash', errorState, makeTrace(), privacyConfig)
+
+        expect(result.properties.$ai_is_error).toBe(true)
+        expect(result.properties.$ai_error).toBe('ToolError')
+        expect(JSON.stringify(result.properties)).not.toContain('hunter2')
+    })
+
+    it('sends a fixed label for a failed trace', () => {
+        const result = buildAiTrace(makeTrace({ hadError: true, lastError: secret }), privacyConfig)
+
+        expect(result.properties.$ai_is_error).toBe(true)
+        expect(result.properties.$ai_error).toBe('Error')
+    })
+
+    it('keeps $ai_error null when there is no error', () => {
+        const generation = buildAiGeneration(makeStepFinish(), makeAssistantInfo(), makeTrace(), privacyConfig)
+        const trace = buildAiTrace(makeTrace(), privacyConfig)
+
+        expect(generation.properties.$ai_error).toBeNull()
+        expect(trace.properties.$ai_error).toBeNull()
+    })
+})

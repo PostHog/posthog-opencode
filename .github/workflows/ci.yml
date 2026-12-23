@@ -24,5 +24,8 @@ jobs:
             - name: Test
               run: pnpm test
 
+            - name: Test release scripts
+              run: node --test scripts/release-state.test.cjs
+
             - name: Build
               run: pnpm build

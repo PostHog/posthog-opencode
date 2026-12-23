@@ -1,0 +1,9 @@
+[
+    {
+        "name": "@posthog/opencode",
+        "versionFile": "package.json",
+        "versionPattern": "\"version\": \"([^\"]+)\"",
+        "tagPrefix": "",
+        "changelog": "CHANGELOG.md"
+    }
+]

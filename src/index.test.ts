@@ -207,3 +207,131 @@ describe('trace state machine (real OpenCode event ordering)', () => {
         }
     })
 })
+
+describe('privacy mode', () => {
+    // Not a name the tool redaction patterns match, so only privacy mode can remove it.
+    const secret = 'cat .env: DB_PASS=hunter2'
+    const userMessage = {
+        type: 'message.updated',
+        properties: { info: { role: 'user', id: U, sessionID: S, time: { created: 1 }, agent: 'build' } },
+    }
+    const assistantMessage = (error?: unknown) => ({
+        type: 'message.updated',
+        properties: {
+            info: {
+                role: 'assistant',
+                id: A,
+                sessionID: S,
+                modelID: 'gpt-5.4-mini',
+                providerID: 'openai',
+                time: { created: 1 },
+                ...(error ? { error } : {}),
+            },
+        },
+    })
+    const stepStart = {
+        type: 'message.part.updated',
+        properties: { part: { type: 'step-start', sessionID: S, messageID: A } },
+    }
+    const stepFinish = {
+        type: 'message.part.updated',
+        properties: {
+            part: {
+                type: 'step-finish',
+                sessionID: S,
+                messageID: A,
+                tokens: { input: 10, output: 5, reasoning: 0, cache: { read: 0, write: 0 } },
+                cost: 0,
+                reason: 'stop',
+            },
+        },
+    }
+    const sessionIdle = { type: 'session.idle', properties: { sessionID: S } }
+
+    async function runInPrivacyMode(events: AnyEvent[]) {
+        process.env.POSTHOG_PRIVACY_MODE = 'true'
+        try {
+            await run(events)
+        } finally {
+            delete process.env.POSTHOG_PRIVACY_MODE
+        }
+    }
+
+    it('sends the summary of a failed generation on the generation and the trace', async () => {
+        const error = {
+            name: 'APIError',
+            data: {
+                message: secret,
+                statusCode: 429,
+                isRetryable: true,
+                responseBody: JSON.stringify({ error: { code: 'rate_limit_exceeded', message: secret } }),
+            },
+        }
+        await runInPrivacyMode([userMessage, assistantMessage(error), stepStart, stepFinish, sessionIdle])
+
+        const errors = captured.filter((e) => e.properties.$ai_is_error === true)
+        expect(errors.map((e) => [e.event, e.properties.$ai_error])).toEqual([
+            ['$ai_generation', 'APIError: 429 rate_limit_exceeded'],
+            ['$ai_trace', 'APIError: 429 rate_limit_exceeded'],
+        ])
+        expect(JSON.stringify(captured)).not.toContain('hunter2')
+    })
+
+    it('sends ToolError for a failed tool on the span and the trace', async () => {
+        const failedTool = {
+            type: 'message.part.updated',
+            properties: {
+                part: {
+                    type: 'tool',
+                    id: 'call_1',
+                    callID: 'call_1',
+                    sessionID: S,
+                    messageID: A,
+                    tool: 'bash',
+                    state: {
+                        status: 'error',
+                        input: { command: 'cat .env' },
+                        error: secret,
+                        time: { start: 0, end: 1000 },
+                    },
+                },
+            },
+        }
+        await runInPrivacyMode([userMessage, assistantMessage(), stepStart, failedTool, stepFinish, sessionIdle])
+
+        const errors = captured.filter((e) => e.properties.$ai_is_error === true)
+        expect(errors.map((e) => [e.event, e.properties.$ai_error])).toEqual([
+            ['$ai_span', 'ToolError'],
+            ['$ai_trace', 'ToolError'],
+        ])
+        expect(JSON.stringify(captured)).not.toContain('hunter2')
+    })
+
+    it('sends $ai_error on the trace without the error text', async () => {
+        process.env.POSTHOG_PRIVACY_MODE = 'true'
+        try {
+            await run([
+                {
+                    type: 'message.updated',
+                    properties: { info: { role: 'user', id: U, sessionID: S, time: { created: 1 }, agent: 'build' } },
+                },
+                {
+                    type: 'session.error',
+                    properties: {
+                        sessionID: S,
+                        error: { name: 'APIError', data: { message: secret, statusCode: 401, isRetryable: false } },
+                    },
+                },
+                { type: 'session.idle', properties: { sessionID: S } },
+            ])
+        } finally {
+            delete process.env.POSTHOG_PRIVACY_MODE
+        }
+
+        const trace = captured.find((e) => e.event === '$ai_trace')
+        expect(trace).toBeDefined()
+        expect(trace!.properties.$ai_is_error).toBe(true)
+        expect(trace!.properties.$ai_error).toBe('APIError: 401')
+        expect(JSON.stringify(captured)).not.toContain('hunter2')
+    })
+})

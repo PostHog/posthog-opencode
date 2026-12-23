@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { StepFinishPart, ToolStateCompleted, ToolStateError } from '@opencode-ai/sdk'
 import type { AssistantInfo, PluginConfig, TraceState } from './types.js'
-import { redactForPrivacy, serializeAttribute, serializeError } from './utils.js'
+import { redactErrorForPrivacy, redactForPrivacy, serializeAttribute, serializeError } from './utils.js'
 import { VERSION } from './version.js'
 
 export interface CaptureEvent {
@@ -74,7 +74,7 @@ export function buildAiGeneration(
             $ai_tools_called: trace.stepToolCalls.length > 0 ? trace.stepToolCalls.join(',') : null,
 
             $ai_is_error: !!assistantInfo?.error,
-            $ai_error: serializeError(assistantInfo?.error, config.maxAttributeLength),
+            $ai_error: serializeError(assistantInfo?.error, config.maxAttributeLength, config.privacyMode),
 
             $ai_lib: 'posthog-opencode',
             $ai_lib_version: VERSION,
@@ -127,7 +127,11 @@ export function buildAiSpan(
 
             $ai_is_error: isError,
             $ai_error: isError
-                ? serializeAttribute((toolState as ToolStateError).error, config.maxAttributeLength)
+                ? redactErrorForPrivacy(
+                      serializeAttribute((toolState as ToolStateError).error, config.maxAttributeLength),
+                      config.privacyMode,
+                      'ToolError'
+                  )
                 : null,
 
             $ai_lib: 'posthog-opencode',
@@ -159,7 +163,11 @@ export function buildAiTrace(trace: TraceState, config: PluginConfig): CaptureEv
             $ai_total_output_tokens: trace.totalOutputTokens,
 
             $ai_is_error: trace.hadError,
-            $ai_error: trace.lastError ? serializeAttribute(trace.lastError, config.maxAttributeLength) : null,
+            $ai_error: trace.lastError
+                ? config.privacyMode
+                    ? (trace.lastErrorSummary ?? 'Error')
+                    : serializeAttribute(trace.lastError, config.maxAttributeLength)
+                : null,
 
             $ai_lib: 'posthog-opencode',
             $ai_lib_version: VERSION,

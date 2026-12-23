@@ -359,3 +359,123 @@ describe('buildAiTrace', () => {
         expect(result.properties.env).toBe('staging')
     })
 })
+
+describe('$ai_error in privacy mode', () => {
+    // Not a name the tool redaction patterns match, so only privacy mode can remove it.
+    const secret = 'cat .env: DB_PASS=hunter2'
+    const errorState: ToolStateError = {
+        status: 'error',
+        input: { command: 'cat .env' },
+        error: secret,
+        time: { start: 1000, end: 1050 },
+    }
+
+    it('sends a summary without the message for a failed generation', () => {
+        const assistant = makeAssistantInfo({
+            error: {
+                name: 'APIError',
+                data: {
+                    message: secret,
+                    statusCode: 429,
+                    isRetryable: true,
+                    responseHeaders: { 'set-cookie': secret },
+                    responseBody: JSON.stringify({ error: { code: 'rate_limit_exceeded', message: secret } }),
+                },
+            },
+        })
+        const result = buildAiGeneration(makeStepFinish(), assistant, makeTrace(), privacyConfig)
+
+        expect(result.properties.$ai_is_error).toBe(true)
+        expect(result.properties.$ai_error).toBe('APIError: 429 rate_limit_exceeded')
+    })
+
+    it('keeps the code of a connection failure', () => {
+        const assistant = makeAssistantInfo({
+            error: {
+                name: 'APIError',
+                data: {
+                    message: secret,
+                    isRetryable: true,
+                    metadata: { code: 'ECONNRESET', syscall: 'read', message: secret },
+                },
+            },
+        })
+        const result = buildAiGeneration(makeStepFinish(), assistant, makeTrace(), privacyConfig)
+
+        expect(result.properties.$ai_error).toBe('APIError ECONNRESET')
+        expect(JSON.stringify(result.properties)).not.toContain('hunter2')
+    })
+
+    it('keeps the parameter name from the provider response', () => {
+        const assistant = makeAssistantInfo({
+            error: {
+                name: 'APIError',
+                data: {
+                    message: secret,
+                    statusCode: 400,
+                    responseBody: JSON.stringify({
+                        error: { type: 'invalid_request_error', param: 'messages[0].content', message: secret },
+                    }),
+                },
+            },
+        })
+        const result = buildAiGeneration(makeStepFinish(), assistant, makeTrace(), privacyConfig)
+
+        expect(result.properties.$ai_error).toBe('APIError: 400 invalid_request_error param=messages[0].content')
+    })
+
+    it('leaves out a parameter that is not a plain token', () => {
+        const assistant = makeAssistantInfo({
+            error: { name: 'APIError', data: { responseBody: JSON.stringify({ error: { param: secret } }) } },
+        })
+        const result = buildAiGeneration(makeStepFinish(), assistant, makeTrace(), privacyConfig)
+
+        expect(result.properties.$ai_error).toBe('APIError')
+    })
+
+    it('leaves out a code that is not a plain token', () => {
+        const assistant = makeAssistantInfo({
+            error: { name: 'APIError', data: { responseBody: JSON.stringify({ error: { code: secret } }) } },
+        })
+        const result = buildAiGeneration(makeStepFinish(), assistant, makeTrace(), privacyConfig)
+
+        expect(result.properties.$ai_error).toBe('APIError')
+    })
+
+    it('sends a fixed label when the error name is not a plain name', () => {
+        const assistant = makeAssistantInfo({ error: { name: secret } })
+        const result = buildAiGeneration(makeStepFinish(), assistant, makeTrace(), privacyConfig)
+
+        expect(result.properties.$ai_error).toBe('Error')
+    })
+
+    it('sends a fixed label for a failed tool', () => {
+        const result = buildAiSpan('bash', errorState, makeTrace(), privacyConfig)
+
+        expect(result.properties.$ai_is_error).toBe(true)
+        expect(result.properties.$ai_error).toBe('ToolError')
+        expect(JSON.stringify(result.properties)).not.toContain('hunter2')
+    })
+
+    it('sends the stored summary for a failed trace', () => {
+        const trace = makeTrace({ hadError: true, lastError: secret, lastErrorSummary: 'APIError: 429' })
+        const result = buildAiTrace(trace, privacyConfig)
+
+        expect(result.properties.$ai_is_error).toBe(true)
+        expect(result.properties.$ai_error).toBe('APIError: 429')
+    })
+
+    it('sends a fixed label for a failed trace that has no summary', () => {
+        const result = buildAiTrace(makeTrace({ hadError: true, lastError: secret }), privacyConfig)
+
+        expect(result.properties.$ai_error).toBe('Error')
+    })
+
+    it('keeps $ai_error null when there is no error', () => {
+        const generation = buildAiGeneration(makeStepFinish(), makeAssistantInfo(), makeTrace(), privacyConfig)
+        const trace = buildAiTrace(makeTrace(), privacyConfig)
+
+        expect(generation.properties.$ai_error).toBeNull()
+        expect(trace.properties.$ai_error).toBeNull()
+    })
+})

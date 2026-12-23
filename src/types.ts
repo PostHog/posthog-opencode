@@ -23,6 +23,8 @@ export interface TraceState {
     totalCost: number
     hadError: boolean
     lastError?: string
+    /** The last error without its text, sent as `$ai_error` in privacy mode. */
+    lastErrorSummary?: string
     userPrompt?: string
     lastAssistantText?: string
     /** Accumulated input context across steps (user prompt + tool results from prior steps). */

@@ -11,7 +11,7 @@ import type {
 } from '@opencode-ai/sdk'
 import { PostHog } from 'posthog-node'
 import { randomUUID } from 'node:crypto'
-import { loadConfig, serializeAttribute } from './utils.js'
+import { loadConfig, serializeAttribute, summarizeErrorForPrivacy } from './utils.js'
 import { buildAiGeneration, buildAiSpan, buildAiTrace } from './events.js'
 import type { AssistantInfo, TraceState } from './types.js'
 import type { CaptureEvent } from './events.js'
@@ -118,6 +118,7 @@ export const PostHogPlugin: Plugin = async () => {
             if (assistant.error) {
                 trace.hadError = true
                 trace.lastError = serializeAttribute(assistant.error, config.maxAttributeLength) ?? assistant.error.name
+                trace.lastErrorSummary = summarizeErrorForPrivacy(assistant.error)
             }
         }
     }
@@ -228,6 +229,7 @@ export const PostHogPlugin: Plugin = async () => {
             })
             trace.hadError = true
             trace.lastError = toolState.error
+            trace.lastErrorSummary = 'ToolError'
         }
     }
 
@@ -267,6 +269,7 @@ export const PostHogPlugin: Plugin = async () => {
             if (event.properties.error) {
                 trace.lastError =
                     serializeAttribute(event.properties.error, config.maxAttributeLength) ?? 'unknown error'
+                trace.lastErrorSummary = summarizeErrorForPrivacy(event.properties.error)
             }
         }
     }

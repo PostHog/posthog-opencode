@@ -118,10 +118,86 @@ export function redactForPrivacy<T>(value: T, privacyMode: boolean): T | null {
     return privacyMode ? null : value
 }
 
+/**
+ * `$ai_error` in privacy mode: a fixed label, because the error text can repeat
+ * prompts and tool output.
+ */
+export function redactErrorForPrivacy(
+    error: string | null | undefined,
+    privacyMode: boolean,
+    label: 'Error' | 'ToolError' = 'Error'
+): string | null {
+    if (error === null || error === undefined) return null
+    return privacyMode ? label : error
+}
+
+const ERROR_NAME_PATTERN = /^[A-Za-z_$][A-Za-z0-9_$.]{0,127}$/
+const ERROR_CODE_PATTERN = /^[A-Za-z0-9_.:-]{1,64}$/
+const ERROR_PARAM_PATTERN = /^[A-Za-z0-9_.[\]-]{1,128}$/
+const ERROR_CODE_FIELDS = ['code', 'type', 'status']
+
+function readField(value: unknown, key: string): unknown {
+    return typeof value === 'object' && value !== null ? (value as Record<string, unknown>)[key] : undefined
+}
+
+// Providers nest the detail one level down: OpenAI as `{ error: { code } }`,
+// Anthropic as `{ type: 'error', error: { type } }`, Gemini as `{ error: { status } }`.
+function unwrapEnvelope(body: unknown): unknown {
+    const inner = readField(body, 'error')
+    return typeof inner === 'object' && inner !== null ? inner : body
+}
+
+function parseResponseBody(body: unknown): unknown {
+    if (typeof body !== 'string') return undefined
+    try {
+        return unwrapEnvelope(JSON.parse(body))
+    } catch {
+        return undefined
+    }
+}
+
+/**
+ * Describes an error for `$ai_error` in privacy mode without its message or arbitrary
+ * fields, which can repeat prompts and tool output. Only structured fields that pass a
+ * strict pattern are kept. The format matches `@posthog/ai` and `posthog.ai`.
+ */
+export function summarizeErrorForPrivacy(error: unknown): string {
+    try {
+        const name = readField(error, 'name')
+        let summary = typeof name === 'string' && ERROR_NAME_PATTERN.test(name) ? name : 'Error'
+
+        const data = readField(error, 'data')
+        const status = readField(data, 'statusCode')
+        if (typeof status === 'number' && Number.isInteger(status) && status >= 100 && status <= 599) {
+            summary += `: ${status}`
+        }
+
+        const sources = [data, readField(data, 'metadata'), parseResponseBody(readField(data, 'responseBody'))]
+        const codes = new Set<string>()
+        for (const source of sources) {
+            for (const key of ERROR_CODE_FIELDS) {
+                const code = readField(source, key)
+                if (typeof code === 'string' && ERROR_CODE_PATTERN.test(code)) codes.add(code)
+            }
+        }
+        for (const code of codes) summary += ` ${code}`
+
+        const param = sources
+            .map((source) => readField(source, 'param'))
+            .find((value): value is string => typeof value === 'string' && ERROR_PARAM_PATTERN.test(value))
+        if (param !== undefined) summary += ` param=${param}`
+        return summary
+    } catch {
+        return 'Error'
+    }
+}
+
 export function serializeError(
     error: { name: string; data?: Record<string, unknown> } | undefined,
-    maxLength: number = 12000
+    maxLength: number = 12000,
+    privacyMode: boolean = false
 ): string | null {
     if (!error) return null
+    if (privacyMode) return summarizeErrorForPrivacy(error)
     return serializeAttribute(error, maxLength)
 }

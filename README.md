@@ -81,9 +81,14 @@ Emitted on `session.idle` (agent finished responding). Properties include:
 
 ## Privacy
 
-When `POSTHOG_PRIVACY_MODE=true`, all content fields (`$ai_input`, `$ai_output_choices`, `$ai_input_state`, `$ai_output_state`) are set to `null`. Token counts, costs, latency, and model metadata still flow.
+When `POSTHOG_PRIVACY_MODE=true`, all content fields (`$ai_input`, `$ai_output_choices`, `$ai_input_state`, `$ai_output_state`) are set to `null`. `$ai_error` is sent without the error text, because the text can repeat prompts and tool output: a failed generation or session sends the error's name with its HTTP status, provider code and parameter name when present (for example `APIError: 429 rate_limit_exceeded`), and a failed tool sends `ToolError`. Token counts, costs, latency, and model metadata still flow.
 
-Sensitive keys (matching `api_key`, `token`, `secret`, `password`, `authorization`, `credential`, `private_key`) are always redacted in tool inputs/outputs regardless of privacy mode.
+With privacy mode off, the plugin redacts some credentials in tool inputs and outputs on a best-effort basis. It looks for the words `api_key`, `token`, `secret`, `password`, `authorization`, `credential` and `private_key`, with two different rules:
+
+- **Object keys:** a value is replaced when its key contains one of the words, so `{ "MY_SECRET_KEY": "..." }` is covered.
+- **Text:** in `key=value` or `key: value` text, the value is replaced only when one of the words comes right before the `=` or `:`. `password=...` and `DB_PASSWORD=...` are covered. `MY_SECRET_KEY=...` and `secret_key=...` are not.
+
+This matching is not complete. Other credentials are sent as they are, for example `DB_PASS=...`, `AWS_SECRET_ACCESS_KEY=...`, a password inside a connection URL, a `Cookie` header, or a private key block. It can also replace harmless text that happens to use one of those words. Turn on privacy mode if tool inputs and outputs may hold secrets.
 
 ## Credits
 
